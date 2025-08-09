@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Minecraft-style Block Editor (JS)</title>
+<link rel="preconnect" href="https://fonts.gstatic.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0b0f;
+    --panel:#0f1720;
+    --muted:#9aa4b2;
+    --accent:#8b5cf6;
+    --glass: rgba(255,255,255,0.03);
+    --tile-size:24px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;
+    background:linear-gradient(180deg,#05050a 0%, #0b0b0f 100%);
+    color:#e6eef8;
+    min-height:100vh;
+    display:flex;
+    align-items:stretch;
+    gap:18px;
+    padding:20px;
+  }
+
+  .app {
+    margin:auto;
+    width:100%;
+    max-width:1200px;
+    display:grid;
+    grid-template-columns: 360px 1fr;
+    gap:20px;
+    align-items:start;
+  }
+
+  .panel {
+    background:var(--panel);
+    border-radius:12px;
+    padding:18px;
+    box-shadow: 0 6px 30px rgba(10,12,20,0.6);
+  }
+
+  .left {
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+  }
+
+  h1{
+    margin:0 0 6px 0;
+    font-size:1.1rem;
+    letter-spacing:0.2px;
+  }
+  p.sub{margin:0;color:var(--muted);font-size:0.88rem}
+
+  .palette {
+    display:grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap:10px;
+    margin-top:8px;
+  }
+
+  .block {
+    height:56px;
+    border-radius:10px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    cursor:pointer;
+    border:2px solid transparent;
+    transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+    position:relative;
+    overflow:hidden;
+  }
+  .block:hover { transform:translateY(-4px); box-shadow:0 8px 30px rgba(0,0,0,0.5); }
+  .block.active { border-color:rgba(139,92,246,0.95); box-shadow:0 10px 30px rgba(139,92,246,0.12); }
+
+  .label {
+    position:absolute;
+    bottom:6px;
+    left:8px;
+    font-size:12px;
+    opacity:0.9;
+    color:#fff;
+    text-shadow:0 1px 0 rgba(0,0,0,0.5);
+  }
+
+  /* Light "textures" using CSS gradients */
+  .tex-grass{ background: linear-gradient(#7cc74a, #5fb13a); box-shadow: inset 0 -6px 8px rgba(0,0,0,0.15);}
+  .tex-dirt{ background: linear-gradient(#8b5a3c,#6f432d); }
+  .tex-stone{ background: repeating-linear-gradient(135deg,#9aa0a6 0 6px,#868b90 6px 12px); }
+  .tex-water{ background: linear-gradient(180deg,#56b7ff,#2f9fe9); }
+  .tex-wood{ background:
+      linear-gradient(#bb7b3a,#a8612f);
+      background-size: 100% 100%;
+    }
+  .tex-sand{ background: linear-gradient(#f0d99d,#e0c57a); }
+
+  .controls { display:flex; flex-direction:column; gap:10px; margin-top:6px; }
+  .row { display:flex; gap:10px; align-items:center; }
+  label { font-size:0.9rem; color:var(--muted); min-width:80px; }
+  input[type="range"]{ width:140px; }
+  button {
+    background: linear-gradient(90deg, rgba(139,92,246,0.95), rgba(106,90,255,0.9));
+    color:white;
+    border:0;
+    padding:8px 12px;
+    border-radius:10px;
+    cursor:pointer;
+    font-weight:600;
+    box-shadow:0 6px 20px rgba(139,92,246,0.12);
+  }
+  button.ghost {
+    background:transparent;
+    border:1px solid rgba(255,255,255,0.06);
+    color:var(--muted);
+    box-shadow:none;
+    padding:8px 10px;
+  }
+
+  /* Canvas area */
+  .canvas-wrap { display:flex; flex-direction:column; gap:12px; }
+  .stage {
+    background:linear-gradient(180deg,#071023 0%, #07101a 100%);
+    border-radius:12px;
+    padding:16px;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    min-height:520px;
+  }
+
+  .grid {
+    image-rendering: pixelated;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+    border-radius:8px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    padding:6px;
+  }
+
+  .footer {
+    font-size:0.85rem;
+    color:var(--muted);
+    display:flex;
+    justify-content:space-between;
+    gap:10px;
+    align-items:center;
+  }
+
+  .info {
+    color:var(--muted);
+    font-size:0.86rem;
+  }
+
+  .tools { display:flex; gap:8px; flex-wrap:wrap; }
+
+  /* Responsive */
+  @media (max-width:960px){
+    .app { grid-template-columns: 1fr; padding-bottom:40px; }
+    .panel { order:2; }
+    .canvas-wrap { order:1; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="panel left">
+      <div>
+        <h1>Minecraft-style Block Editor</h1>
+        <p class="sub">A lightweight block grid editor. Click to place blocks; right-click to erase. Export to PNG or save/load JSON.</p>
+      </div>
+
+      <div style="margin-top:10px">
+        <div><strong style="font-size:0.95rem">Palette</strong></div>
+        <div class="palette" id="palette">
+          <div class="block tex-grass" data-id="grass"><span class="label">Grass</span></div>
+          <div class="block tex-dirt" data-id="dirt"><span class="label">Dirt</span></div>
+          <div class="block tex-stone" data-id="stone"><span class="label">Stone</span></div>
+          <div class="block tex-water" data-id="water"><span class="label">Water</span></div>
+          <div class="block tex-wood" data-id="wood"><span class="label">Wood</span></div>
+          <div class="block tex-sand" data-id="sand"><span class="label">Sand</span></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="row">
+          <label>Brush</label>
+          <input id="brush" type="range" min="1" max="5" value="1">
+          <div class="info" id="brushVal">1</div>
+        </div>
+
+        <div class="row">
+          <label>Size</label>
+          <select id="gridSize">
+            <option value="16">16 × 16</option>
+            <option value="24" selected>24 × 24</option>
+            <option value="32">32 × 32</option>
+            <option value="48">48 × 48</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label>Tools</label>
+          <div class="tools">
+            <button id="genTerrain">Generate Terrain</button>
+            <button id="clear" class="ghost">Clear</button>
+            <button id="randomize" class="ghost">Random</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <label>Project</label>
+          <div style="display:flex; gap:8px;">
+            <button id="export">Export PNG</button>
+            <button id="save" class="ghost">Save JSON</button>
+            <button id="load" class="ghost">Load JSON</button>
+            <input type="file" id="fileInput" accept="application/json" style="display:none">
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:6px">
+          <label>Help</label>
+          <div style="font-size:0.86rem;color:var(--muted)">Left-click to place / Right-click to erase. Mobile: tap to place. Use brush size for multi-block painting.</div>
+        </div>
+      </div>
+
+      <div style="margin-top:auto; padding-top:12px; border-top:1px solid rgba(255,255,255,0.02)">
+        <div class="footer">
+          <div>© Minecraft-style Editor</div>
+          <div class="info">Blocks: <span id="blockCount">0</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="canvas-wrap panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:6px">
+        <div>
+          <strong style="font-size:1rem">Stage</strong>
+          <div style="color:var(--muted); font-size:0.88rem">Build pixel-style block scenes</div>
+        </div>
+        <div class="info">Right-click canvas to erase • Ctrl/Cmd + S will export PNG</div>
+      </div>
+
+      <div class="stage">
+        <div id="gridContainer" class="grid"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Minecraft-style Block Editor
+  - Grid of tiles
+  - Place/remove blocks
+  - Export PNG, save/load JSON
+*/
+
+const BLOCKS = {
+  empty: { id:'empty', color:'#00000000' },
+  grass: { id:'grass', color:'#7cc74a' },
+  dirt:  { id:'dirt',  color:'#8b5a3c' },
+  stone: { id:'stone', color:'#909497' },
+  water: { id:'water', color:'#2f9fe9' },
+  wood:  { id:'wood',  color:'#a8612f' },
+  sand:  { id:'sand', color:'#e0c57a' },
+};
+
+let gridSize = parseInt(document.getElementById('gridSize').value,10);
+let brush = parseInt(document.getElementById('brush').value,10);
+let selected = 'grass';
+let grid = []; // 2D array
+let canvasEl, ctx, tilePx;
+
+const paletteEls = [...document.querySelectorAll('#palette .block')];
+paletteEls.forEach(el=>{
+  const id = el.dataset.id;
+  el.addEventListener('click', ()=>{ selectBlock(id); });
+});
+
+function selectBlock(id){
+  selected = id;
+  paletteEls.forEach(p=> p.classList.toggle('active', p.dataset.id === id));
+}
+
+// Grid creation
+function createGrid(n){
+  gridSize = n;
+  tilePx = Math.floor( Math.min(900/(gridSize), 24) );
+  grid = Array.from({length:gridSize}, ()=> Array.from({length:gridSize}, ()=> 'empty'));
+  mountCanvas();
+  render();
+}
+
+function mountCanvas(){
+  const container = document.getElementById('gridContainer');
+  container.innerHTML = '';
+  // create canvas for drawing cells
+  canvasEl = document.createElement('canvas');
+  canvasEl.width = gridSize * tilePx;
+  canvasEl.height = gridSize * tilePx;
+  canvasEl.style.width = (canvasEl.width) + 'px';
+  canvasEl.style.height = (canvasEl.height) + 'px';
+  canvasEl.style.cursor = 'crosshair';
+  container.appendChild(canvasEl);
+  ctx = canvasEl.getContext('2d');
+  // attach events
+  canvasEl.oncontextmenu = (e)=>{ e.preventDefault(); };
+  canvasEl.addEventListener('pointerdown', onPointer);
+  canvasEl.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('keydown', onKey);
+}
+
+// Painting logic
+let isPointerDown = false;
+function onPointer(e){
+  isPointerDown = true;
+  handlePointer(e);
+  window.addEventListener('pointerup',()=> isPointerDown=false, { once:true });
+}
+function onPointerMove(e){
+  if(!isPointerDown || e.buttons === 0) return;
+  handlePointer(e);
+}
+
+function handlePointer(e){
+  const r = canvasEl.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / tilePx);
+  const y = Math.floor((e.clientY - r.top) / tilePx);
+  if(x<0||y<0||x>=gridSize||y>=gridSize) return;
+  const isErase = (e.button === 2) || e.shiftKey; // right-click or hold shift
+  paintAt(x,y, isErase ? 'empty' : selected, brush);
+  render();
+}
+
+function paintAt(cx, cy, blockId, brushSize){
+  const half = Math.floor(brushSize/2);
+  for(let dy=-half; dy<=half; dy++){
+    for(let dx=-half; dx<=half; dx++){
+      const x = cx+dx, y = cy+dy;
+      if(x>=0 && y>=0 && x<gridSize && y<gridSize){
+        grid[y][x] = blockId;
+      }
+    }
+  }
+}
+
+// Render
+function render(){
+  ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
+  for(let y=0;y<gridSize;y++){
+    for(let x=0;x<gridSize;x++){
+      const id = grid[y][x];
+      drawTile(x,y,id);
+    }
+  }
+  // subtle grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 1;
+  for(let i=0;i<=gridSize;i++){
+    // vertical
+    ctx.beginPath();
+    ctx.moveTo(i*tilePx+0.5,0);
+    ctx.lineTo(i*tilePx+0.5, gridSize*tilePx);
+    ctx.stroke();
+    // horizontal
+    ctx.beginPath();
+    ctx.moveTo(0, i*tilePx+0.5);
+    ctx.lineTo(gridSize*tilePx, i*tilePx+0.5);
+    ctx.stroke();
+  }
+  document.getElementById('blockCount').innerText = countBlocks();
+}
+
+function drawTile(x,y,id){
+  const px = x * tilePx;
+  const py = y * tilePx;
+  if(id === 'empty'){
+    ctx.fillStyle = 'rgba(0,0,0,0)';
+    ctx.fillRect(px,py,tilePx,tilePx);
+    return;
+  }
+  const color = BLOCKS[id].color || '#888';
+  // basic "pixelated" shading for style
+  ctx.fillStyle = color;
+  ctx.fillRect(px,py,tilePx,tilePx);
+  // add simple shading depending on block type
+  if(id === 'grass'){
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    ctx.fillRect(px, py + tilePx*0.6, tilePx, tilePx*0.4);
+  } else if(id === 'water'){
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(px, py, tilePx, tilePx*0.18);
+  } else if(id === 'stone'){
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    ctx.fillRect(px+2,py+2,tilePx-4,tilePx-4);
+  }
+}
+
+// Utilities
+function countBlocks(){
+  let c=0;
+  grid.forEach(row => row.forEach(cell => { if(cell!=='empty') c++; }));
+  return c;
+}
+
+// Buttons & controls
+document.getElementById('brush').addEventListener('input', (e)=>{
+  brush = parseInt(e.target.value,10);
+  document.getElementById('brushVal').innerText = brush;
+});
+
+document.getElementById('gridSize').addEventListener('change', (e)=>{
+  createGrid(parseInt(e.target.value,10));
+});
+
+document.getElementById('clear').addEventListener('click', ()=>{
+  if(!confirm('Clear the canvas?')) return;
+  createGrid(gridSize);
+});
+
+document.getElementById('randomize').addEventListener('click', ()=>{
+  for(let y=0;y<gridSize;y++){
+    for(let x=0;x<gridSize;x++){
+      const keys = Object.keys(BLOCKS).filter(k=>k!=='empty');
+      grid[y][x] = keys[ Math.floor(Math.random()*keys.length) ];
+    }
+  }
+  render();
+});
+
+document.getElementById('genTerrain').addEventListener('click', ()=>{
+  generateTerrain();
+});
+
+// Export to PNG
+function exportPNG(){
+  // create temporary canvas at current pixel size
+  const exportCanvas = document.createElement('canvas');
+  exportCanvas.width = gridSize;
+  exportCanvas.height = gridSize;
+  const ectx = exportCanvas.getContext('2d');
+  for(let y=0;y<gridSize;y++){
+    for(let x=0;x<gridSize;x++){
+      const id = grid[y][x];
+      const c = BLOCKS[id]?.color || '#00000000';
+      ectx.fillStyle = c;
+      ectx.fillRect(x,y,1,1);
+    }
+  }
+  // scale up for download
+  const scale = Math.max(8, Math.floor(512 / gridSize));
+  const scaled = document.createElement('canvas');
+  scaled.width = gridSize * scale;
+  scaled.height = gridSize * scale;
+  const sctx = scaled.getContext('2d');
+  sctx.imageSmoothingEnabled = false;
+  sctx.drawImage(exportCanvas, 0,0, scaled.width, scaled.height);
+  const url = scaled.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'minecraft-scene.png';
+  a.click();
+}
+
+document.getElementById('export').addEventListener('click', exportPNG);
+window.addEventListener('keydown', (e)=>{
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s'){
+    e.preventDefault();
+    exportPNG();
+  }
+});
+
+// Save/Load JSON
+document.getElementById('save').addEventListener('click', ()=>{
+  const payload = {
+    size:gridSize,
+    grid
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'scene.json';
+  a.click();
+});
+
+document.getElementById('load').addEventListener('click', ()=>{
+  document.getElementById('fileInput').click();
+});
+
+document.getElementById('fileInput').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{
+      const data = JSON.parse(ev.target.result);
+      if(!data.size || !data.grid) throw new Error('Invalid file');
+      createGrid(data.size);
+      grid = data.grid;
+      render();
+    }catch(err){
+      alert('Failed to load file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+});
+
+// Very simple terrain gen
+function generateTerrain(){
+  // Perlin-like simple height map using sine waves
+  const height = [];
+  for(let x=0;x<gridSize;x++){
+    const h = Math.floor( (Math.sin(x/3) + Math.cos(x/5)*0.5) * (gridSize/8) + gridSize/2 );
+    height.push(Math.max(2, Math.min(gridSize-1, h)));
+  }
+  // fill
+  for(let y=0;y<gridSize;y++){
+    for(let x=0;x<gridSize;x++){
+      const h = height[x];
+      if(y > h) grid[y][x] = 'water';
+      else if(y === h) grid[y][x] = 'grass';
+      else if(y > h - 3) grid[y][x] = 'dirt';
+      else grid[y][x] = 'stone';
+    }
+  }
+  // add small random details
+  for(let i=0;i<gridSize*6;i++){
+    const x = Math.floor(Math.random()*gridSize);
+    const y = Math.floor(Math.random()*(gridSize-4))+1;
+    if(grid[y][x] === 'grass' && Math.random() < 0.25) grid[y-1][x] = 'wood';
+    if(Math.random() < 0.02) grid[y][x] = 'sand';
+  }
+  render();
+}
+
+// initial setup
+selectBlock('grass');
+createGrid(gridSize);
+
+// touch support (tap to place)
+canvasEl && canvasEl.addEventListener && canvasEl.addEventListener('touchstart', (e) => {
+  // noop - pointer events handle touch
+});
+
+// prevent scrolling on touch inside canvas container
+document.getElementById('gridContainer').addEventListener('touchmove', (e)=>{ e.preventDefault(); }, {passive:false});
+</script>
+</body>
+</html>
